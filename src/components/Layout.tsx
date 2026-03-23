@@ -1,12 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
-
-// Onboarding gate is off: the app is for personal use for now, not open to the public yet.
-// Flip to true when you want to force first-time users through /onboarding again.
-const ONBOARDING_ENABLED = false;
+import { usePathname } from 'next/navigation';
+import { signOut, useSession } from 'next-auth/react';
+import type { ReactNode } from 'react';
 
 function SidebarNavLink({
   href,
@@ -72,37 +69,7 @@ function BottomNavLink({
 
 export default function Layout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState<
-    boolean | null
-  >(ONBOARDING_ENABLED ? null : true);
-
-  useEffect(() => {
-    if (!ONBOARDING_ENABLED) return;
-    setHasCompletedOnboarding(
-      localStorage.getItem('hasCompletedOnboarding') === 'true',
-    );
-  }, []);
-
-  useEffect(() => {
-    if (!ONBOARDING_ENABLED) return;
-    if (hasCompletedOnboarding === null) return;
-    if (!hasCompletedOnboarding && pathname !== '/onboarding') {
-      router.replace('/onboarding');
-    }
-  }, [hasCompletedOnboarding, pathname, router]);
-
-  if (ONBOARDING_ENABLED && hasCompletedOnboarding === null) {
-    return <div className="min-h-screen w-full bg-surface" aria-hidden />;
-  }
-
-  if (
-    ONBOARDING_ENABLED &&
-    !hasCompletedOnboarding &&
-    pathname !== '/onboarding'
-  ) {
-    return null;
-  }
+  const { data: session } = useSession();
 
   return (
     <div className="relative flex h-screen w-full flex-col bg-surface group/design-root overflow-hidden">
@@ -113,10 +80,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <div className="layout-container flex h-full grow flex-col">
-        <header className="flex items-center justify-between whitespace-nowrap border-b border-solid border-outline-variant/15 bg-surface-container-lowest px-4 sm:px-6 lg:px-10 py-3 shrink-0">
+        <header className="flex items-center justify-between whitespace-nowrap border-b border-solid border-outline-variant/15 bg-surface-container-lowest px-4 sm:px-6 lg:px-10 py-3 shrink-0 gap-4">
           <div className="flex items-center gap-8 min-w-0">
             <Link
-              href="/"
+              href="/profile"
               className="flex items-center gap-3 sm:gap-4 text-on-surface min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest"
             >
               <div className="size-6 shrink-0 text-primary">
@@ -138,6 +105,23 @@ export default function Layout({ children }: { children: ReactNode }) {
               </span>
             </Link>
           </div>
+          {session?.user && (
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+              <span
+                className="hidden sm:inline text-xs text-on-surface-variant truncate max-w-[12rem]"
+                title={session.user.email ?? undefined}
+              >
+                {session.user.email}
+              </span>
+              <button
+                type="button"
+                onClick={() => signOut({ callbackUrl: '/auth/sign-in' })}
+                className="text-xs font-headline font-bold uppercase tracking-wide px-3 py-2 rounded-xl border border-outline-variant/30 text-on-surface-variant hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
         </header>
 
         <div className="flex flex-1 min-h-0 overflow-hidden">

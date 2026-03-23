@@ -2,31 +2,114 @@
 
 import { useState, useEffect, ChangeEvent, useId } from 'react';
 import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import type { LanguageMode } from '@/lib/profile.repository';
+
+const emptyForm = {
+  fullName: '',
+  currentRole: '',
+  industry: '',
+  country: '',
+  preferredLanguage: '',
+  bio: '',
+  companyName: '',
+  roleTitle: '',
+  fromDate: '',
+  toDate: '',
+  description: '',
+  languageMode: 'english' as LanguageMode,
+  idPercent: 70,
+  enPercent: 30,
+};
+
+const SUPPORTED_COUNTRIES = ['us', 'id'] as const;
+const SUPPORTED_PREFERRED_LANG = ['en', 'id', 'bilingual'] as const;
+
+const toLanguageMode = (preferredLanguage: string): LanguageMode => {
+  if (preferredLanguage === 'bilingual') return 'bilingual';
+  if (preferredLanguage === 'id') return 'indonesian';
+  if (preferredLanguage === 'en') return 'english';
+  return 'bilingual';
+};
 
 export default function Onboarding() {
   const router = useRouter();
+  const { update } = useSession();
   const fieldId = useId();
   const bioHintId = useId();
 
-  // Load initial state from localStorage if available
-  const [formData, setFormData] = useState(() => {
-    const saved = localStorage.getItem('onboardingData');
-    return saved
-      ? JSON.parse(saved)
-      : {
-          fullName: '',
-          currentRole: '',
-          industry: '',
-          country: '',
-          preferredLanguage: '',
-          bio: '',
-          companyName: '',
-          roleTitle: '',
-          fromDate: '',
-          toDate: '',
-          description: '',
+  const [formData, setFormData] = useState(emptyForm);
+  const [loaded, setLoaded] = useState(false);
+  const [bioAssistLoading, setBioAssistLoading] = useState(false);
+  const [bioAssistError, setBioAssistError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/profile', { credentials: 'include' });
+        if (res.status === 401) {
+          router.push('/auth/sign-in?callbackUrl=/onboarding');
+          return;
+        }
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          profile: Record<string, unknown> | null;
         };
-  });
+        const p = data.profile;
+        if (!p || cancelled) {
+          setLoaded(true);
+          return;
+        }
+        const lm = p.languageMode as LanguageMode | undefined;
+        const rawCountry = String(p.country ?? '');
+        const country = SUPPORTED_COUNTRIES.includes(
+          rawCountry as (typeof SUPPORTED_COUNTRIES)[number],
+        )
+          ? rawCountry
+          : '';
+
+        let preferredLanguage = String(p.preferredLanguage ?? '');
+        const plOk = SUPPORTED_PREFERRED_LANG.includes(
+          preferredLanguage as (typeof SUPPORTED_PREFERRED_LANG)[number],
+        );
+        if (!plOk) {
+          preferredLanguage =
+            lm === 'indonesian'
+              ? 'id'
+              : lm === 'english'
+                ? 'en'
+                : lm === 'bilingual'
+                  ? 'bilingual'
+                  : '';
+        }
+
+        setFormData((prev) => ({
+          ...prev,
+          fullName: String(p.fullName ?? ''),
+          currentRole: String(p.currentRole ?? ''),
+          industry: String(p.industry ?? ''),
+          country,
+          preferredLanguage,
+          bio: String(p.bio ?? ''),
+          languageMode: preferredLanguage
+            ? toLanguageMode(preferredLanguage)
+            : lm === 'english' || lm === 'indonesian' || lm === 'bilingual'
+              ? lm
+              : prev.languageMode,
+          idPercent:
+            typeof p.idPercent === 'number' ? p.idPercent : prev.idPercent,
+          enPercent:
+            typeof p.enPercent === 'number' ? p.enPercent : prev.enPercent,
+        }));
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [step, setStep] = useState(1);
 
@@ -34,26 +117,73 @@ export default function Onboarding() {
     e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>,
   ) => {
     const { name, value } = e.target;
-    setFormData((prev: any) => ({ ...prev, [name]: value }));
+    if (name === 'preferredLanguage') {
+      setFormData((prev: typeof emptyForm) => ({
+        ...prev,
+        preferredLanguage: value,
+        languageMode: toLanguageMode(value),
+      }));
+      return;
+    }
+
+    if (name === 'idPercent' || name === 'enPercent') {
+      const n = parseInt(value, 10);
+      const safe = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
+      if (name === 'idPercent') {
+        setFormData((prev: typeof emptyForm) => ({
+          ...prev,
+          idPercent: safe,
+          enPercent: 100 - safe,
+        }));
+      } else {
+        setFormData((prev: typeof emptyForm) => ({
+          ...prev,
+          enPercent: safe,
+          idPercent: 100 - safe,
+        }));
+      }
+      return;
+    }
+    setFormData((prev: typeof emptyForm) => ({ ...prev, [name]: value }));
   };
 
-  const nextStep = () => {
+  const nextStep = async () => {
     if (step < 2) {
-      console.log('[Onboarding] step 1 submitted', {
-        fullName: formData.fullName,
-        currentRole: formData.currentRole,
-        industry: formData.industry,
-        country: formData.country,
-        preferredLanguage: formData.preferredLanguage,
-      });
       setStep(step + 1);
-    } else {
-      console.log('[Onboarding] completed', formData);
-      // Save to localStorage and mark as completed
-      localStorage.setItem('onboardingData', JSON.stringify(formData));
-      localStorage.setItem('hasCompletedOnboarding', 'true');
-      router.push('/profile');
+      return;
     }
+
+    if (
+      formData.languageMode === 'bilingual' &&
+      formData.idPercent + formData.enPercent !== 100
+    ) {
+      return;
+    }
+
+    const payload = {
+      fullName: formData.fullName,
+      currentRole: formData.currentRole,
+      industry: formData.industry,
+      country: formData.country,
+      preferredLanguage: formData.preferredLanguage,
+      bio: formData.bio,
+      languageMode: toLanguageMode(formData.preferredLanguage),
+      idPercent: formData.idPercent,
+      enPercent: formData.enPercent,
+      hasCompletedOnboarding: true,
+    };
+
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      return;
+    }
+    await update({ hasCompletedOnboarding: true });
+    router.push('/profile');
+    router.refresh();
   };
 
   const prevStep = () => {
@@ -61,6 +191,70 @@ export default function Onboarding() {
       setStep(step - 1);
     }
   };
+
+  const handleBioAssist = async () => {
+    if (bioAssistLoading) return;
+    setBioAssistError(null);
+    setBioAssistLoading(true);
+    try {
+      const res = await fetch('/api/generate-bio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fullName: formData.fullName,
+          currentRole: formData.currentRole,
+          industry: formData.industry,
+          country: formData.country,
+          preferredLanguage: formData.preferredLanguage,
+          idPercent: formData.idPercent,
+          enPercent: formData.enPercent,
+          existingBio: formData.bio,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (res.status === 401) {
+          router.push('/auth/sign-in?callbackUrl=/onboarding');
+          return;
+        }
+        setBioAssistError(data.error || 'Could not generate bio.');
+        return;
+      }
+      if (!data.text?.trim()) {
+        setBioAssistError('Empty response.');
+        return;
+      }
+      setFormData((prev) => ({
+        ...prev,
+        bio: data.text!.trim().slice(0, 2000),
+      }));
+    } catch {
+      setBioAssistError('Network error. Try again.');
+    } finally {
+      setBioAssistLoading(false);
+    }
+  };
+
+  if (!loaded) {
+    return (
+      <div
+        className="min-h-[60vh] flex items-center justify-center bg-surface"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        <span className="sr-only">Loading onboarding</span>
+        <div
+          className="size-8 rounded-full border-2 border-primary border-t-transparent animate-spin motion-reduce:animate-none"
+          aria-hidden
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-full flex flex-col">
@@ -217,14 +411,7 @@ export default function Onboarding() {
                             Select country
                           </option>
                           <option value="us">United States</option>
-                          <option value="uk">United Kingdom</option>
-                          <option value="ca">Canada</option>
-                          <option value="au">Australia</option>
-                          <option value="in">India</option>
-                          <option value="de">Germany</option>
-                          <option value="fr">France</option>
-                          <option value="jp">Japan</option>
-                          <option value="other">Other</option>
+                          <option value="id">Indonesia</option>
                         </select>
                         <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
                           <span className="material-symbols-outlined text-outline">
@@ -255,13 +442,8 @@ export default function Onboarding() {
                             Select language
                           </option>
                           <option value="en">English</option>
-                          <option value="es">Spanish</option>
-                          <option value="fr">French</option>
-                          <option value="de">German</option>
-                          <option value="zh">Chinese (Mandarin)</option>
-                          <option value="ja">Japanese</option>
-                          <option value="hi">Hindi</option>
-                          <option value="other">Other</option>
+                          <option value="id">Indonesian</option>
+                          <option value="bilingual">Bilingual</option>
                         </select>
                         <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
                           <span className="material-symbols-outlined text-outline">
@@ -271,6 +453,58 @@ export default function Onboarding() {
                       </div>
                     </div>
                   </div>
+
+                  {formData.preferredLanguage === 'bilingual' && (
+                    <div className="pt-6 space-y-4 border-t border-outline-variant/10">
+                      <p className="text-[11px] font-semibold uppercase tracking-widest text-on-surface-variant/60 ml-1">
+                        Bilingual mix
+                      </p>
+                      <div className="space-y-4">
+                        <div className="flex items-baseline justify-between gap-4 px-1">
+                          <span className="text-sm font-medium text-on-surface">
+                            Indonesian{' '}
+                            <span className="tabular-nums text-primary">
+                              ~{formData.idPercent}%
+                            </span>
+                          </span>
+                          <span className="text-sm font-medium text-on-surface">
+                            English{' '}
+                            <span className="tabular-nums text-on-surface-variant">
+                              ~{formData.enPercent}%
+                            </span>
+                          </span>
+                        </div>
+                        <div className="px-1">
+                          <label
+                            htmlFor={`${fieldId}-idPercent`}
+                            className="sr-only"
+                          >
+                            Mix between Indonesian and English in the generated
+                            post (approximate character balance)
+                          </label>
+                          <input
+                            id={`${fieldId}-idPercent`}
+                            type="range"
+                            name="idPercent"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={formData.idPercent}
+                            onChange={handleChange}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={formData.idPercent}
+                            aria-valuetext={`${formData.idPercent}% Indonesian, ${formData.enPercent}% English`}
+                            className="w-full h-2 rounded-full bg-outline-variant/25 accent-primary cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                          />
+                        </div>
+                        <p className="text-xs text-on-surface-variant px-1 leading-relaxed">
+                          Approximate character balance in generated posts
+                          (always sums to 100%).
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Action Button */}
                   <div className="pt-6">
@@ -323,14 +557,22 @@ export default function Onboarding() {
                       Write your bio
                     </h2>
                     {/* AI Assist Button */}
-                    <button className="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest border border-tertiary-container/30 text-tertiary-container rounded-full font-semibold text-sm hover:bg-tertiary-container/5 transition-all ai-glow group">
+                    <button
+                      type="button"
+                      onClick={handleBioAssist}
+                      disabled={bioAssistLoading}
+                      aria-busy={bioAssistLoading}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-surface-container-lowest border border-tertiary-container/30 text-tertiary-container rounded-full font-semibold text-sm hover:bg-tertiary-container/5 transition-all ai-glow group disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
                       <span
                         className="material-symbols-outlined text-[18px] group-hover:rotate-12 transition-transform"
                         style={{ fontVariationSettings: "'FILL' 1" }}
                       >
                         auto_awesome
                       </span>
-                      <span>✨ AI Assist</span>
+                      <span>
+                        {bioAssistLoading ? 'Generating...' : '✨ AI Assist'}
+                      </span>
                     </button>
                   </div>
 
@@ -338,6 +580,15 @@ export default function Onboarding() {
                     Use AI to help you articulate your value or start from
                     scratch.
                   </p>
+                  {bioAssistError ? (
+                    <p
+                      className="mb-4 text-sm text-error"
+                      role="alert"
+                      aria-live="polite"
+                    >
+                      {bioAssistError}
+                    </p>
+                  ) : null}
 
                   <div className="relative group">
                     <textarea

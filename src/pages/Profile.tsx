@@ -7,14 +7,7 @@ import { hasProfileContent } from '@/lib/hasProfileContent';
 
 const COUNTRY_LABELS: Record<string, string> = {
   us: 'United States',
-  uk: 'United Kingdom',
-  ca: 'Canada',
-  au: 'Australia',
-  in: 'India',
-  de: 'Germany',
-  fr: 'France',
-  jp: 'Japan',
-  other: 'Other',
+  id: 'Indonesia',
 };
 
 export default function Profile() {
@@ -22,32 +15,113 @@ export default function Profile() {
   const [userData, setUserData] = useState<any>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
+  const [bioAssistLoading, setBioAssistLoading] = useState(false);
+  const [bioAssistError, setBioAssistError] = useState<string | null>(null);
 
   useEffect(() => {
-    const savedData = localStorage.getItem('onboardingData');
-    if (savedData) {
+    let cancelled = false;
+    (async () => {
       try {
-        setUserData(JSON.parse(savedData));
-      } catch {
-        setUserData(null);
+        const res = await fetch('/api/profile');
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          profile: Record<string, unknown> | null;
+        };
+        if (cancelled) return;
+        setUserData(data.profile ?? null);
+      } finally {
+        if (!cancelled) setHydrated(true);
       }
-    }
-    setHydrated(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleSaveExperience = (newExp: any) => {
+  const handleSaveExperience = async (newExp: any) => {
+    const base = userData ?? {};
     const updatedData = {
-      ...userData,
-      experiences: [...(userData?.experiences || []), newExp],
+      ...base,
+      experiences: [
+        ...(Array.isArray(base.experiences) ? base.experiences : []),
+        newExp,
+      ],
     };
     setUserData(updatedData);
-    localStorage.setItem('onboardingData', JSON.stringify(updatedData));
-    setIsModalOpen(false);
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ experiences: updatedData.experiences }),
+    });
+    if (res.ok) setIsModalOpen(false);
+  };
+
+  const handleRegenerateBio = async () => {
+    if (bioAssistLoading) return;
+    if (!userData?.fullName || !userData?.currentRole || !userData?.industry) {
+      router.push('/onboarding');
+      return;
+    }
+
+    setBioAssistError(null);
+    setBioAssistLoading(true);
+    try {
+      const res = await fetch('/api/generate-bio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fullName: userData.fullName,
+          currentRole: userData.currentRole,
+          industry: userData.industry,
+          country: userData.country,
+          preferredLanguage: userData.preferredLanguage,
+          idPercent: userData.idPercent,
+          enPercent: userData.enPercent,
+          existingBio: userData.bio,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          router.push('/auth/sign-in?callbackUrl=/profile');
+          return;
+        }
+        setBioAssistError(data.error || 'Could not regenerate bio.');
+        return;
+      }
+
+      const nextBio = data.text?.trim();
+      if (!nextBio) {
+        setBioAssistError('Empty response.');
+        return;
+      }
+
+      setUserData((prev: any) => ({
+        ...(prev ?? {}),
+        bio: nextBio.slice(0, 2000),
+      }));
+
+      await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bio: nextBio.slice(0, 2000) }),
+      });
+    } catch {
+      setBioAssistError('Network error. Try again.');
+    } finally {
+      setBioAssistLoading(false);
+    }
   };
 
   const hasData = hasProfileContent(userData);
   const experiences = Array.isArray(userData?.experiences)
-    ? userData.experiences
+    ? (userData.experiences as unknown[])
     : [];
 
   if (!hydrated) {
@@ -166,12 +240,28 @@ export default function Profile() {
               </h2>
               <button
                 type="button"
+                onClick={handleRegenerateBio}
+                disabled={bioAssistLoading}
                 className="text-tertiary font-bold text-sm flex items-center gap-1 self-start sm:self-auto min-h-[44px]"
               >
-                <span className="material-symbols-outlined text-sm">
-                  refresh
-                </span>
-                Regenerate
+                {bioAssistLoading ? (
+                  <>
+                    <span
+                      className="material-symbols-outlined text-sm animate-spin motion-reduce:animate-none"
+                      aria-hidden
+                    >
+                      refresh
+                    </span>
+                    Regenerating...
+                  </>
+                ) : (
+                  <>
+                    <span className="material-symbols-outlined text-sm">
+                      refresh
+                    </span>
+                    Regenerate
+                  </>
+                )}
               </button>
             </div>
             <div className="p-4 sm:p-6 md:p-8 rounded-2xl bg-surface-container-lowest border border-outline-variant/10 shadow-sm relative overflow-hidden group">
@@ -195,6 +285,14 @@ export default function Profile() {
                     Edit profile
                   </button>
                   .
+                </p>
+              )}
+              {bioAssistError && (
+                <p
+                  className="text-red-500 text-sm mt-4 relative z-10"
+                  role="alert"
+                >
+                  {bioAssistError}
                 </p>
               )}
             </div>

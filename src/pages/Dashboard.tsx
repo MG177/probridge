@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useId } from 'react';
 import { hasProfileContent } from '@/lib/hasProfileContent';
+import type { LanguageMode } from '@/lib/profile.repository';
 
 type MobilePanel = 'compose' | 'preview';
 
@@ -15,22 +16,49 @@ export default function Dashboard() {
   const personaHeadingId = useId();
   const personaHintId = useId();
   const personaUnavailableId = useId();
+  const langGroupId = useId();
 
   const [isGenerated, setIsGenerated] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [userData, setUserData] = useState<Record<string, unknown> | null>(
     null,
   );
+  const [draft, setDraft] = useState('');
+  const [languageMode, setLanguageMode] = useState<LanguageMode>('english');
+  const [idPercent, setIdPercent] = useState(70);
+  const [enPercent, setEnPercent] = useState(30);
+  const [generatedText, setGeneratedText] = useState('');
+  const [generateError, setGenerateError] = useState<string | null>(null);
   const [applyPersona, setApplyPersona] = useState(true);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('compose');
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('onboardingData');
-      setUserData(saved ? JSON.parse(saved) : null);
-    } catch {
-      setUserData(null);
-    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/profile');
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          profile: Record<string, unknown> | null;
+        };
+        if (cancelled) return;
+        const p = data.profile;
+        setUserData(p ?? null);
+        if (p) {
+          const m = p.languageMode as LanguageMode | undefined;
+          if (m === 'english' || m === 'indonesian' || m === 'bilingual') {
+            setLanguageMode(m);
+          }
+          if (typeof p.idPercent === 'number') setIdPercent(p.idPercent);
+          if (typeof p.enPercent === 'number') setEnPercent(p.enPercent);
+        }
+      } catch {
+        if (!cancelled) setUserData(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const hasProfile = hasProfileContent(userData);
@@ -44,13 +72,55 @@ export default function Dashboard() {
     if (isGenerated) setMobilePanel('preview');
   }, [isGenerated]);
 
-  function handleGenerate() {
+  function setBilingualSplit(nextId: number) {
+    const clamped = Math.max(0, Math.min(100, nextId));
+    setIdPercent(clamped);
+    setEnPercent(100 - clamped);
+  }
+
+  async function handleGenerate() {
     if (isGenerating) return;
+    if (!draft.trim()) {
+      setGenerateError('Add some draft text first.');
+      return;
+    }
+    if (languageMode === 'bilingual' && idPercent + enPercent !== 100) {
+      setGenerateError('Indonesian and English percentages must sum to 100.');
+      return;
+    }
+    setGenerateError(null);
     setIsGenerating(true);
-    window.setTimeout(() => {
+    try {
+      const res = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          draft,
+          languageMode,
+          idPercent,
+          enPercent,
+          applyPersona: hasProfile && applyPersona,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        text?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setGenerateError(data.error || 'Could not generate post.');
+        return;
+      }
+      if (!data.text) {
+        setGenerateError('Empty response.');
+        return;
+      }
+      setGeneratedText(data.text);
       setIsGenerated(true);
+    } catch {
+      setGenerateError('Network error. Try again.');
+    } finally {
       setIsGenerating(false);
-    }, 450);
+    }
   }
 
   const userName = (userData?.fullName as string | undefined) || 'Your Name';
@@ -128,22 +198,8 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="space-y-4 text-on-surface font-body leading-relaxed text-sm">
-              <p>
-                Speed is often the ultimate metric in tech. But today, our team
-                chose a different path.
-              </p>
-              <p>
-                We spent 3 hours debating our AI roadmap. The conclusion?
-                Innovation without integrity is just risk in disguise.
-              </p>
-              <p>
-                Setting ethical guardrails might slow us down by 5%, but it
-                builds 100% more trust with our users. 🛡️
-              </p>
-              <p className="text-primary font-bold">
-                #EthicalAI #ProductStrategy #Trust
-              </p>
+            <div className="space-y-4 text-on-surface font-body leading-relaxed text-sm whitespace-pre-wrap">
+              {generatedText}
             </div>
 
             <div className="pt-4 border-t border-surface-container flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center">
@@ -178,6 +234,10 @@ export default function Dashboard() {
               </div>
               <button
                 type="button"
+                onClick={() => {
+                  if (generatedText)
+                    void navigator.clipboard.writeText(generatedText);
+                }}
                 className="text-primary text-xs font-bold hover:bg-primary/5 px-3 py-2.5 rounded-lg transition-colors flex items-center justify-center gap-1 min-h-[44px] self-start sm:self-auto"
               >
                 <span className="material-symbols-outlined text-xs">
@@ -198,7 +258,7 @@ export default function Dashboard() {
                   verified
                 </span>
                 <span className="text-sm font-bold text-on-surface">
-                  Authoritative
+                  Professional
                 </span>
               </div>
             </div>
@@ -211,7 +271,7 @@ export default function Dashboard() {
                   trending_up
                 </span>
                 <span className="text-sm font-bold text-on-surface">
-                  High (85%)
+                  Optimized
                 </span>
               </div>
             </div>
@@ -306,6 +366,8 @@ export default function Dashboard() {
                 </label>
                 <textarea
                   id={composeFieldId}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
                   className="w-full min-h-[180px] sm:min-h-[220px] bg-surface-container-low/30 rounded-xl border-none focus:ring-2 focus:ring-primary/40 focus-visible:ring-2 focus-visible:ring-primary/50 text-base sm:text-lg p-4 sm:p-6 resize-none placeholder:text-outline-variant transition-[box-shadow] outline-none text-on-surface"
                   placeholder="I just finished a 3-hour strategy session about our AI roadmap. We decided to prioritize ethical guardrails over speed..."
                   aria-describedby={composeHintId}
@@ -319,6 +381,102 @@ export default function Dashboard() {
                   LinkedIn-style post in the preview.
                 </p>
               </div>
+
+              <fieldset
+                className="space-y-3 rounded-xl border border-outline-variant/15 p-4 bg-surface-container-low/20"
+                aria-labelledby={`${langGroupId}-legend`}
+              >
+                <legend
+                  id={`${langGroupId}-legend`}
+                  className="font-headline font-bold text-sm text-on-surface px-1"
+                >
+                  Post language (this generation)
+                </legend>
+                <p className="text-xs text-on-surface-variant -mt-1">
+                  Overrides saved profile defaults for this run only.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['english', 'English'],
+                      ['indonesian', 'Indonesian'],
+                      ['bilingual', 'Bilingual'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <label
+                      key={value}
+                      className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                        languageMode === value
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'border-outline-variant/30 text-on-surface-variant hover:border-outline-variant/50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="languageMode"
+                        value={value}
+                        checked={languageMode === value}
+                        onChange={() => setLanguageMode(value)}
+                        className="sr-only"
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                {languageMode === 'bilingual' && (
+                  <div className="space-y-4 pt-2">
+                    <div className="flex items-baseline justify-between gap-4">
+                      <span className="text-sm font-medium text-on-surface">
+                        Indonesian{' '}
+                        <span className="tabular-nums text-primary">
+                          ~{idPercent}%
+                        </span>
+                      </span>
+                      <span className="text-sm font-medium text-on-surface">
+                        English{' '}
+                        <span className="tabular-nums text-on-surface-variant">
+                          ~{enPercent}%
+                        </span>
+                      </span>
+                    </div>
+                    <div>
+                      <label htmlFor={`${langGroupId}-mix`} className="sr-only">
+                        Mix between Indonesian and English for this generation
+                        (approximate character balance)
+                      </label>
+                      <input
+                        id={`${langGroupId}-mix`}
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={idPercent}
+                        onChange={(e) =>
+                          setBilingualSplit(Number(e.target.value) || 0)
+                        }
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={idPercent}
+                        aria-valuetext={`${idPercent}% Indonesian, ${enPercent}% English`}
+                        className="w-full h-2 rounded-full bg-outline-variant/25 accent-primary cursor-pointer"
+                      />
+                    </div>
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
+                      Approximate character balance for this run (always sums to
+                      100%).
+                    </p>
+                  </div>
+                )}
+              </fieldset>
+
+              {generateError && (
+                <div
+                  className="rounded-xl bg-error-container/30 text-error px-4 py-3 text-sm"
+                  role="alert"
+                >
+                  {generateError}
+                </div>
+              )}
 
               <div
                 className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between py-5 border-t border-surface-container-high transition-opacity ${
