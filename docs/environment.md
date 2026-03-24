@@ -17,10 +17,11 @@ Set these in Vercel (Production / Preview) and in `.env.local` for development. 
 
 ## AI generation (Translator)
 
-| Variable         | Purpose                                                                                   |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY` | Google AI API key. Used only on the server in `/api/generate`.                            |
-| `GEMINI_MODEL`   | Optional. Defaults to `gemini-1.5-flash`. Override if your project uses another model id. |
+| Variable                 | Purpose                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`         | Google AI API key. Used only on the server in `/api/generate`.                                                                  |
+| `GEMINI_MODEL`           | Optional. Defaults to `gemini-2.5-flash` in code if unset. Override if your project uses another model id.                      |
+| `GEMINI_EVALUATOR_MODEL` | Optional. Model for `/api/interview/evaluate` (sufficiency + follow-ups). Falls back to `GEMINI_MODEL` then `gemini-2.5-flash`. |
 
 ## Onboarding gate
 
@@ -43,4 +44,4 @@ Set these in Vercel (Production / Preview) and in `.env.local` for development. 
 2. MongoDB Atlas: cluster reachable from Vercel (allow `0.0.0.0/0` or Vercel egress IPs per your policy).
 3. Sign up → sign in → profile and translator work; `GEMINI_API_KEY` set before testing generation.
 4. With `VERCEL_ENV=production`, incomplete users are redirected to onboarding until `hasCompletedOnboarding` is saved and the session is updated.
-5. With dev preview enabled, `/api/auth`, `/api/register`, `/api/profile`, and `/api/generate` bypass the lock so the app can function after unlock.
+5. With dev preview enabled, `/api/auth`, `/api/register`, `/api/profile`, `/api/generate`, and `/api/interview` bypass the lock so the app can function after unlock.

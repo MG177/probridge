@@ -1,17 +1,16 @@
 import { auth } from '@/auth';
 import {
+  POST_TRANSLATOR_MAX_DRAFT,
+  POST_TRANSLATOR_MAX_GENERATED,
   type LanguageMode,
+  type PostTranslatorSnapshot,
   getProfileByUserId,
   upsertProfile,
 } from '@/lib/profile.repository';
 import { profileToClient } from '@/lib/profile.view';
 import { NextResponse } from 'next/server';
 
-const LANGUAGE_MODES: LanguageMode[] = [
-  'english',
-  'indonesian',
-  'bilingual',
-];
+const LANGUAGE_MODES: LanguageMode[] = ['english', 'indonesian', 'bilingual'];
 
 function asString(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
@@ -28,6 +27,65 @@ function asNumber(v: unknown): number | undefined {
     if (Number.isFinite(n)) return n;
   }
   return undefined;
+}
+
+function parsePostTranslatorInput(
+  raw: unknown,
+):
+  | { ok: true; value: PostTranslatorSnapshot }
+  | { ok: false; status: number; error: string } {
+  if (raw === null || typeof raw !== 'object') {
+    return { ok: false, status: 400, error: 'Invalid postTranslator' };
+  }
+  const o = raw as Record<string, unknown>;
+  const draft = typeof o.draft === 'string' ? o.draft : '';
+  const generatedText =
+    typeof o.generatedText === 'string' ? o.generatedText : '';
+  if (draft.length > POST_TRANSLATOR_MAX_DRAFT) {
+    return { ok: false, status: 400, error: 'Post draft is too long' };
+  }
+  if (generatedText.length > POST_TRANSLATOR_MAX_GENERATED) {
+    return { ok: false, status: 400, error: 'Post generated text is too long' };
+  }
+  const lm = o.languageMode;
+  if (typeof lm !== 'string' || !LANGUAGE_MODES.includes(lm as LanguageMode)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid postTranslator.languageMode',
+    };
+  }
+  const languageMode = lm as LanguageMode;
+  const idPercent = asNumber(o.idPercent);
+  const enPercent = asNumber(o.enPercent);
+  if (idPercent === undefined || enPercent === undefined) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'postTranslator idPercent and enPercent are required',
+    };
+  }
+  const roundedId = Math.round(idPercent);
+  const roundedEn = Math.round(enPercent);
+  if (languageMode === 'bilingual' && roundedId + roundedEn !== 100) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Bilingual percentages must sum to 100',
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      draft,
+      generatedText,
+      languageMode,
+      idPercent: roundedId,
+      enPercent: roundedEn,
+      applyPersona: o.applyPersona === true,
+      updatedAt: new Date(),
+    },
+  };
 }
 
 export async function GET() {
@@ -72,7 +130,8 @@ export async function PATCH(request: Request) {
   if (country !== undefined) patch.country = country;
 
   const preferredLanguage = asString(b.preferredLanguage);
-  if (preferredLanguage !== undefined) patch.preferredLanguage = preferredLanguage;
+  if (preferredLanguage !== undefined)
+    patch.preferredLanguage = preferredLanguage;
 
   const bio = asString(b.bio);
   if (bio !== undefined) patch.bio = bio;
@@ -101,21 +160,38 @@ export async function PATCH(request: Request) {
     patch.experiences = b.experiences;
   }
 
+  if (b.postTranslator !== undefined) {
+    const parsed = parsePostTranslatorInput(b.postTranslator);
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: parsed.error },
+        { status: parsed.status },
+      );
+    }
+    patch.postTranslator = parsed.value;
+  }
+
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: 'No valid fields' }, { status: 400 });
   }
 
   const existing = await getProfileByUserId(session.user.id);
-  const nextMode = (patch.languageMode ??
-    existing?.languageMode ??
-    'english') as LanguageMode;
-  const nextId = patch.idPercent ?? existing?.idPercent ?? 50;
-  const nextEn = patch.enPercent ?? existing?.enPercent ?? 50;
-  if (nextMode === 'bilingual' && nextId + nextEn !== 100) {
-    return NextResponse.json(
-      { error: 'Bilingual percentages must sum to 100' },
-      { status: 400 },
-    );
+  const touchesTopLevelLanguage =
+    patch.languageMode !== undefined ||
+    patch.idPercent !== undefined ||
+    patch.enPercent !== undefined;
+  if (touchesTopLevelLanguage) {
+    const nextMode = (patch.languageMode ??
+      existing?.languageMode ??
+      'english') as LanguageMode;
+    const nextId = patch.idPercent ?? existing?.idPercent ?? 50;
+    const nextEn = patch.enPercent ?? existing?.enPercent ?? 50;
+    if (nextMode === 'bilingual' && nextId + nextEn !== 100) {
+      return NextResponse.json(
+        { error: 'Bilingual percentages must sum to 100' },
+        { status: 400 },
+      );
+    }
   }
 
   await upsertProfile(session.user.id, patch);

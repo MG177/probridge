@@ -8,7 +8,7 @@ import { useId, useState } from 'react';
 export default function SignInClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get('callbackUrl') || '/profile';
+  const callbackUrl = searchParams?.get('callbackUrl') || '/dashboard';
   const formId = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -29,7 +29,7 @@ export default function SignInClient() {
         setError('Invalid email or password.');
         return;
       }
-      router.push(callbackUrl.startsWith('/') ? callbackUrl : '/profile');
+      router.push(callbackUrl.startsWith('/') ? callbackUrl : '/dashboard');
       router.refresh();
     } finally {
       setPending(false);

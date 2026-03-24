@@ -1,4 +1,50 @@
-import type { ProfileDocument } from '@/lib/profile.repository';
+import type {
+  LanguageMode,
+  PostTranslatorSnapshot,
+  ProfileDocument,
+} from '@/lib/profile.repository';
+
+const LANGUAGE_MODES: LanguageMode[] = ['english', 'indonesian', 'bilingual'];
+
+export type PostTranslatorClientView = {
+  draft: string;
+  generatedText: string;
+  languageMode: LanguageMode;
+  idPercent: number;
+  enPercent: number;
+  applyPersona: boolean;
+  updatedAt?: string;
+};
+
+function postTranslatorFromDoc(
+  raw: PostTranslatorSnapshot | undefined,
+): PostTranslatorClientView | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const lm = raw.languageMode;
+  const languageMode =
+    lm && LANGUAGE_MODES.includes(lm) ? lm : ('english' as const);
+  return {
+    draft: typeof raw.draft === 'string' ? raw.draft : '',
+    generatedText:
+      typeof raw.generatedText === 'string' ? raw.generatedText : '',
+    languageMode,
+    idPercent:
+      typeof raw.idPercent === 'number' && Number.isFinite(raw.idPercent)
+        ? Math.round(raw.idPercent)
+        : 50,
+    enPercent:
+      typeof raw.enPercent === 'number' && Number.isFinite(raw.enPercent)
+        ? Math.round(raw.enPercent)
+        : 50,
+    applyPersona: raw.applyPersona === true,
+    updatedAt:
+      raw.updatedAt instanceof Date
+        ? raw.updatedAt.toISOString()
+        : typeof raw.updatedAt === 'string'
+          ? raw.updatedAt
+          : undefined,
+  };
+}
 
 export type ProfileClientView = {
   fullName: string;
@@ -12,6 +58,7 @@ export type ProfileClientView = {
   idPercent: number;
   enPercent: number;
   hasCompletedOnboarding: boolean;
+  postTranslator: PostTranslatorClientView | null;
 };
 
 export function profileToClient(
@@ -36,5 +83,6 @@ export function profileToClient(
         ? doc.enPercent
         : 50,
     hasCompletedOnboarding: doc.hasCompletedOnboarding === true,
+    postTranslator: postTranslatorFromDoc(doc.postTranslator),
   };
 }

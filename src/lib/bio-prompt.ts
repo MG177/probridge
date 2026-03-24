@@ -1,3 +1,5 @@
+import { formatInterviewContextForPrompt } from '@/lib/interview';
+import type { InterviewQAPair } from '@/lib/interview';
 import type { LanguageMode } from '@/lib/profile.repository';
 
 type BioPromptInput = {
@@ -9,6 +11,7 @@ type BioPromptInput = {
   idPercent?: number;
   enPercent?: number;
   existingBio?: string;
+  interviewQA?: InterviewQAPair[];
 };
 
 const INDUSTRY_LABELS: Record<string, string> = {
@@ -24,15 +27,16 @@ const COUNTRY_LABELS: Record<string, string> = {
   id: 'Indonesia',
 };
 
-const BIO_STYLE_RULES = `Bio quality bar:
-- Write for a LinkedIn-style "About" section (paste-ready plain text), not a resume bullet list.
-- Voice: credible practitioner tone, not marketing hype.
-- Avoid generic filler and buzzword stacks (e.g. "passionate", "results-driven", "synergy", "hard worker") unless grounded by concrete context.
-- Prefer first person ("I ...") when natural for profile bios.
-- Structure: 2-4 compact sentences in one paragraph; optional final sentence can invite relevant collaboration/conversation.
-- Content priority: current role + domain, how this person creates value, key strengths/work style.
+const BIO_STYLE_RULES = `Bio quality bar (LinkedIn "About" — paste-ready plain text):
+- Length and shape: Match how many real LinkedIn bios look—usually **one tight paragraph** (sometimes two only if the user gave two distinct ideas worth separating). Default to **a single flowing paragraph**. Do not stretch into a long multi-section essay.
+- Target length: **~120–450 characters** as a norm (~2–4 short sentences). Only go toward the upper end if the interview answers or existing draft clearly justify more; never pad to hit a length.
+- In one paragraph, weave together (without labeling parts): who you are / what you do, what makes you credible or different (only from provided context), and—if it fits naturally—a light nod to strengths, tools, or audience. Weave discoverability keywords **inline** (no separate "Skills:" line or keyword dump).
+- Hook: start strong in the first sentence using only what the user or profile already supports (no invented metrics or employers).
+- If the profile reads as early-career or student/new grad, keep the same compact one-paragraph shape; only use major/school/etc. when the user or draft already mentioned them.
+- Impact: action-led phrasing; use numbers **only** if the user already gave them; otherwise stay qualitative and honest.
+- Voice: credible practitioner, not marketing hype. Avoid generic filler ("passionate", "results-driven", "synergy") unless grounded by something concrete they said.
+- Prefer first person ("I ...") when natural.
 - Do not invent employers, achievements, degrees, tools, metrics, certifications, titles, or years of experience.
-- Keep it concise: target ~280-700 characters unless the provided draft is clearly shorter/longer.
 - Output plain text only. No headings, no markdown, no quotes, no emojis, no hashtags.`;
 
 const MODE_RULES: Record<LanguageMode, string> = {
@@ -69,11 +73,15 @@ export function buildBioPrompt(input: BioPromptInput): string {
     ? `\nCurrent user bio draft (refine or expand while preserving intent):\n---\n${existingBio}\n---`
     : '';
 
+  const interviewBlock = formatInterviewContextForPrompt(
+    input.interviewQA ?? [],
+  );
+
   return `You are writing ONE professional profile bio for a networking profile.
 ${BIO_STYLE_RULES}
 - ${modeRule}
 ${bilingualLine}
-
+${interviewBlock}
 User profile context:
 - Full name: ${input.fullName}
 - Current role: ${input.currentRole}

@@ -44,7 +44,7 @@ export default function SignUpPage() {
         setError('Account created but sign-in failed. Try signing in.');
         return;
       }
-      router.push('/profile');
+      router.push('/dashboard');
       router.refresh();
     } finally {
       setPending(false);

@@ -6,5 +6,5 @@ export default async function HomePage() {
   if (!session?.user) {
     redirect('/auth/sign-in');
   }
-  redirect('/profile');
+  redirect('/dashboard');
 }

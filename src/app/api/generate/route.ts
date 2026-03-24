@@ -1,6 +1,12 @@
 import { auth } from '@/auth';
+import { parseInterviewQAFromBody } from '@/lib/interview';
 import { buildPostPrompt } from '@/lib/post-prompt';
-import { getProfileByUserId } from '@/lib/profile.repository';
+import {
+  POST_TRANSLATOR_MAX_DRAFT,
+  POST_TRANSLATOR_MAX_GENERATED,
+  getProfileByUserId,
+  upsertProfile,
+} from '@/lib/profile.repository';
 import type { LanguageMode } from '@/lib/profile.repository';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { NextResponse } from 'next/server';
@@ -66,7 +72,7 @@ export async function POST(request: Request) {
   }
 
   const applyPersona = b.applyPersona === true;
-  let persona: Parameters<typeof buildPostPrompt>[0]['persona'];
+  let persona: import('@/lib/post-prompt').BuildPostPromptInput['persona'];
   if (applyPersona) {
     const profile = await getProfileByUserId(session.user.id);
     if (profile) {
@@ -79,12 +85,15 @@ export async function POST(request: Request) {
     }
   }
 
+  const interviewQA = parseInterviewQAFromBody(b.interviewQA);
+
   const prompt = buildPostPrompt({
     draft,
     languageMode,
     idPercent,
     enPercent,
     persona,
+    interviewQA,
   });
 
   const modelName = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
@@ -94,13 +103,29 @@ export async function POST(request: Request) {
     const model = genAI.getGenerativeModel({ model: modelName });
     const result = await model.generateContent(prompt);
     const text = result.response.text();
-    if (!text?.trim()) {
+    const trimmed = text.trim();
+    if (!trimmed) {
       return NextResponse.json(
         { error: 'Empty response from model' },
         { status: 502 },
       );
     }
-    return NextResponse.json({ text: text.trim() });
+    try {
+      await upsertProfile(session.user.id, {
+        postTranslator: {
+          draft: draft.slice(0, POST_TRANSLATOR_MAX_DRAFT),
+          generatedText: trimmed.slice(0, POST_TRANSLATOR_MAX_GENERATED),
+          languageMode,
+          idPercent,
+          enPercent,
+          applyPersona,
+          updatedAt: new Date(),
+        },
+      });
+    } catch (err) {
+      console.error('[api/generate] Failed to persist postTranslator', err);
+    }
+    return NextResponse.json({ text: trimmed });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Generation failed';
     return NextResponse.json({ error: message }, { status: 502 });

@@ -7,7 +7,7 @@ import {
   verifyUnlockCookie,
 } from '@/lib/dev-preview-lock/dev-preview-lock.service';
 
-const APP_PATHS = ['/profile', '/dashboard', '/onboarding'];
+const APP_PATHS = ['/dashboard', '/onboarding'];
 
 function isAppPath(pathname: string) {
   return APP_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -25,7 +25,8 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/api/auth') ||
       pathname === '/api/register' ||
       pathname.startsWith('/api/profile') ||
-      pathname.startsWith('/api/generate');
+      pathname.startsWith('/api/generate') ||
+      pathname.startsWith('/api/interview');
 
     if (!skipDevLock) {
       const secret = process.env.DEV_PREVIEW_SECRET;
@@ -46,7 +47,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/api/auth') ||
     pathname === '/api/register' ||
     pathname.startsWith('/api/profile') ||
-    pathname.startsWith('/api/generate')
+    pathname.startsWith('/api/generate') ||
+    pathname.startsWith('/api/interview')
   ) {
     return NextResponse.next();
   }

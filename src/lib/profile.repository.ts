@@ -3,6 +3,20 @@ import clientPromise from '@/lib/mongodb';
 
 export type LanguageMode = 'english' | 'indonesian' | 'bilingual';
 
+/** Latest Post Translator compose/generate state (MongoDB + API). */
+export type PostTranslatorSnapshot = {
+  draft: string;
+  generatedText: string;
+  languageMode: LanguageMode;
+  idPercent: number;
+  enPercent: number;
+  applyPersona: boolean;
+  updatedAt?: Date;
+};
+
+export const POST_TRANSLATOR_MAX_DRAFT = 12_000;
+export const POST_TRANSLATOR_MAX_GENERATED = 12_000;
+
 export type ProfileDocument = {
   userId: ObjectId;
   fullName?: string;
@@ -16,6 +30,7 @@ export type ProfileDocument = {
   idPercent?: number;
   enPercent?: number;
   hasCompletedOnboarding?: boolean;
+  postTranslator?: PostTranslatorSnapshot;
   updatedAt?: Date;
   createdAt?: Date;
 };

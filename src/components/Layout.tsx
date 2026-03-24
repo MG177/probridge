@@ -2,32 +2,58 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { signOut, useSession } from 'next-auth/react';
-import type { ReactNode } from 'react';
+import AppHeader from '@/components/Layout/AppHeader';
+import { useEffect, useState, type ReactNode } from 'react';
 
-function SidebarNavLink({
-  href,
-  pathname,
+function useDashboardNavHash() {
+  const pathname = usePathname();
+  const [hash, setHash] = useState('');
+
+  useEffect(() => {
+    const sync = () => {
+      setHash(
+        typeof window !== 'undefined'
+          ? window.location.hash.replace(/^#/, '')
+          : '',
+      );
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, [pathname]);
+
+  return { pathname, hash };
+}
+
+function sectionNavActive(
+  pathname: string | null,
+  hash: string,
+  sectionId: string,
+) {
+  if (pathname !== '/dashboard') return false;
+  if (hash === sectionId) return true;
+  if (!hash && sectionId === 'profile-edit') return true;
+  return false;
+}
+
+function SidebarSectionLink({
+  sectionId,
   icon,
   label,
 }: {
-  href: string;
-  pathname: string | null;
+  sectionId: string;
   icon: string;
   label: string;
 }) {
-  const active = pathname === href;
+  const href = `/dashboard#${sectionId}`;
   return (
     <Link
       href={href}
-      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${active ? 'bg-primary-container text-on-primary shadow-lg shadow-primary/20' : 'text-on-surface-variant hover:bg-surface-container'}`}
-      aria-current={active ? 'page' : undefined}
+      className="flex items-center gap-3 px-4 py-3 rounded-xl transition-colors min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface text-on-surface-variant hover:bg-surface-container"
     >
       <span
         className="material-symbols-outlined"
-        style={{
-          fontVariationSettings: active ? "'FILL' 1" : "'FILL' 0",
-        }}
+        style={{ fontVariationSettings: "'FILL' 0" }}
       >
         {icon}
       </span>
@@ -36,18 +62,21 @@ function SidebarNavLink({
   );
 }
 
-function BottomNavLink({
-  href,
+function BottomSectionLink({
+  sectionId,
   pathname,
+  hash,
   icon,
   label,
 }: {
-  href: string;
+  sectionId: string;
   pathname: string | null;
+  hash: string;
   icon: string;
   label: string;
 }) {
-  const active = pathname === href;
+  const href = `/dashboard#${sectionId}`;
+  const active = sectionNavActive(pathname, hash, sectionId);
   return (
     <Link
       href={href}
@@ -68,8 +97,7 @@ function BottomNavLink({
 }
 
 export default function Layout({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const { data: session } = useSession();
+  const { pathname, hash } = useDashboardNavHash();
 
   return (
     <div className="relative flex h-screen w-full flex-col bg-surface group/design-root overflow-hidden">
@@ -80,71 +108,33 @@ export default function Layout({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <div className="layout-container flex h-full grow flex-col">
-        <header className="flex items-center justify-between whitespace-nowrap border-b border-solid border-outline-variant/15 bg-surface-container-lowest px-4 sm:px-6 lg:px-10 py-3 shrink-0 gap-4">
-          <div className="flex items-center gap-8 min-w-0">
-            <Link
-              href="/profile"
-              className="flex items-center gap-3 sm:gap-4 text-on-surface min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-container-lowest"
-            >
-              <div className="size-6 shrink-0 text-primary">
-                <svg
-                  fill="none"
-                  viewBox="0 0 48 48"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    clipRule="evenodd"
-                    d="M39.475 21.6262C40.358 21.4363 40.6863 21.5589 40.7581 21.5934C40.7876 21.655 40.8547 21.857 40.8082 22.3336C40.7408 23.0255 40.4502 24.0046 39.8572 25.2301C38.6799 27.6631 36.5085 30.6631 33.5858 33.5858C30.6631 36.5085 27.6632 38.6799 25.2301 39.8572C24.0046 40.4502 23.0255 40.7407 22.3336 40.8082C21.8571 40.8547 21.6551 40.7875 21.5934 40.7581C21.5589 40.6863 21.4363 40.358 21.6262 39.475C21.8562 38.4054 22.4689 36.9657 23.5038 35.2817C24.7575 33.2417 26.5497 30.9744 28.7621 28.762C30.9744 26.5497 33.2417 24.7574 35.2817 23.5037C36.9657 22.4689 38.4054 21.8562 39.475 21.6262ZM4.41189 29.2403L18.7597 43.5881C19.8813 44.7097 21.4027 44.9179 22.7217 44.7893C24.0585 44.659 25.5148 44.1631 26.9723 43.4579C29.9052 42.0387 33.2618 39.5667 36.4142 36.4142C39.5667 33.2618 42.0387 29.9052 43.4579 26.9723C44.1631 25.5148 44.659 24.0585 44.7893 22.7217C44.9179 21.4027 44.7097 19.8813 43.5881 18.7597L29.2403 4.41187C27.8527 3.02428 25.8765 3.02573 24.2861 3.36776C22.6081 3.72863 20.7334 4.58419 18.8396 5.74801C16.4978 7.18716 13.9881 9.18353 11.5858 11.5858C9.18354 13.988 7.18717 16.4978 5.74802 18.8396C4.58421 20.7334 3.72865 22.6081 3.36778 24.2861C3.02574 25.8765 3.02429 27.8527 4.41189 29.2403Z"
-                    fill="currentColor"
-                    fillRule="evenodd"
-                  ></path>
-                </svg>
-              </div>
-              <span className="text-on-surface text-lg sm:text-xl font-headline font-extrabold tracking-tight truncate">
-                ProBridge
-              </span>
-            </Link>
-          </div>
-          {session?.user && (
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-              <span
-                className="hidden sm:inline text-xs text-on-surface-variant truncate max-w-[12rem]"
-                title={session.user.email ?? undefined}
-              >
-                {session.user.email}
-              </span>
-              <button
-                type="button"
-                onClick={() => signOut({ callbackUrl: '/auth/sign-in' })}
-                className="text-xs font-headline font-bold uppercase tracking-wide px-3 py-2 rounded-xl border border-outline-variant/30 text-on-surface-variant hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-              >
-                Sign out
-              </button>
-            </div>
-          )}
-        </header>
+        <AppHeader />
 
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <aside className="hidden lg:flex w-64 border-r border-outline-variant/15 bg-surface p-6 flex-col gap-8 shrink-0 overflow-y-auto">
             <div className="flex flex-col gap-2">
-              <SidebarNavLink
-                href="/profile"
-                pathname={pathname}
-                icon="person"
-                label="Profile"
+              <SidebarSectionLink sectionId="bio" icon="badge" label="Bio" />
+              <SidebarSectionLink
+                sectionId="profile-edit"
+                icon="edit_square"
+                label="Edit profile"
               />
-              <SidebarNavLink
-                href="/dashboard"
-                pathname={pathname}
+              <SidebarSectionLink
+                sectionId="work-experience"
+                icon="work"
+                label="Work experience"
+              />
+              <SidebarSectionLink
+                sectionId="post-translator"
                 icon="translate"
-                label="Translator"
+                label="Post translator"
               />
             </div>
           </aside>
 
           <main
             id="main-content"
-            className="flex-1 min-h-0 overflow-y-auto bg-surface pb-[max(5rem,env(safe-area-inset-bottom))] lg:pb-0"
+            className="flex-1 min-h-0 overflow-y-auto scroll-smooth bg-surface pb-[max(5rem,env(safe-area-inset-bottom))] lg:pb-0 motion-reduce:scroll-auto"
             tabIndex={-1}
           >
             {children}
@@ -152,20 +142,36 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
 
         <nav
-          className="fixed bottom-0 left-0 right-0 z-40 flex lg:hidden items-stretch justify-around border-t border-outline-variant/15 bg-surface-container-lowest px-1 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(0,0,0,0.06)]"
+          className="fixed bottom-0 left-0 right-0 z-40 flex lg:hidden items-stretch justify-around gap-0 overflow-x-auto border-t border-outline-variant/15 bg-surface-container-lowest px-0.5 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(0,0,0,0.06)]"
           aria-label="Primary navigation"
         >
-          <BottomNavLink
-            href="/dashboard"
+          <BottomSectionLink
+            sectionId="profile-edit"
             pathname={pathname}
-            icon="translate"
-            label="Translator"
+            hash={hash}
+            icon="edit_square"
+            label="Edit"
           />
-          <BottomNavLink
-            href="/profile"
+          <BottomSectionLink
+            sectionId="bio"
             pathname={pathname}
-            icon="person"
-            label="Profile"
+            hash={hash}
+            icon="badge"
+            label="Bio"
+          />
+          <BottomSectionLink
+            sectionId="work-experience"
+            pathname={pathname}
+            hash={hash}
+            icon="work"
+            label="Work"
+          />
+          <BottomSectionLink
+            sectionId="post-translator"
+            pathname={pathname}
+            hash={hash}
+            icon="translate"
+            label="Post"
           />
         </nav>
       </div>

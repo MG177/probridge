@@ -1,5 +1,6 @@
 import { auth } from '@/auth';
 import { buildBioPrompt } from '@/lib/bio-prompt';
+import { parseInterviewQAFromBody } from '@/lib/interview';
 import type { LanguageMode } from '@/lib/profile.repository';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { NextResponse } from 'next/server';
@@ -86,6 +87,8 @@ export async function POST(request: Request) {
     );
   }
 
+  const interviewQA = parseInterviewQAFromBody(b.interviewQA);
+
   const prompt = buildBioPrompt({
     fullName,
     currentRole,
@@ -95,6 +98,7 @@ export async function POST(request: Request) {
     idPercent,
     enPercent,
     existingBio,
+    interviewQA,
   });
 
   const modelName = process.env.GEMINI_MODEL ?? 'gemini-2.5-flash';
